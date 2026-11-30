@@ -93,12 +93,23 @@ h1 .follow-btn { font-size: 0.8em; }
 /* ---- statistics (stats.html; SVG made by scripts/stats.py) ---- */
 .stat-hero { font-size: 1.05rem; margin: 0 0 0.25rem; }
 .stat-hero strong { font-size: 3rem; line-height: 1.2; margin: 0 0.15em; }
-.stat { margin: 2.25rem 0; }
+/* the same grid and cards as the timeline (#content / .entry); the daily chart and the growth line span all columns */
+.stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 1rem;
+  align-items: start; margin: 1.5rem 0 2rem;
+}
+.stat {
+  min-width: 0; background: var(--card-bg, transparent); border: 1px solid var(--border);
+  border-left: 3px solid var(--accent, var(--link)); border-radius: 8px; padding: 1rem 1.25rem;
+}
+.stat--wide { grid-column: 1 / -1; }
 .stat h2 { font-size: 1rem; margin: 0 0 0.5rem; }
 .stat h2 small { display: block; font-size: 0.8rem; font-weight: 400; color: var(--muted); }
-/* rtl so that a chart wider than the screen starts at its right end (the newest values and the scale) */
+/* The SVG fills the box (x in percent, text in pixels); below its min-width (inline style) the box scrolls.
+   rtl so that a chart wider than the screen starts at its right end (the newest values and the scale). */
 .stat-scroll { overflow-x: auto; direction: rtl; }
-.stat-scroll svg { display: block; direction: ltr; margin-right: auto; }
+.stat-chart { direction: ltr; box-sizing: border-box; }
+.stat-chart svg { display: block; overflow: visible; }
 .st-grid { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
 .st-bar { fill: var(--link); }
 /* Sunday red, the same as the day names of the visual timeline (.gtl-sun) */
@@ -115,7 +126,7 @@ g:hover > .st-hit, rect.st-hit:hover { fill: var(--muted); fill-opacity: 0.12; }
 .stat details { margin-top: 0.5rem; font-size: 0.85rem; }
 .stat summary { cursor: pointer; color: var(--link); }
 .stat-list {
-  list-style: none; margin: 0.5rem 0 0; padding: 0; max-width: 60rem; font-size: 0.85rem;
+  list-style: none; margin: 0.5rem 0 0; padding: 0; font-size: 0.85rem;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 0.1rem 2rem;
 }
 .stat-list li { display: flex; justify-content: space-between; gap: 0.75rem; border-top: 1px solid var(--border); padding: 0.15rem 0; }

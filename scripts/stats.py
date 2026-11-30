@@ -31,54 +31,67 @@ def _y(value, top):
     return TOP + PLOT_H * (1 - value / top)
 
 
+def _pct(x, width):
+    return f"{100 * x / width:.3f}%"
+
+
 def _frame(width, top, step, label, body):
+    """The chart fills the width of its box: x positions are percentages of the plot (`_pct`), heights and text stay
+    in pixels, so the text never grows with the screen. `width` (pixels) is the narrowest the plot may become: below
+    it the box scrolls sideways. The scale sits in the RIGHT pixels to the right of the plot (padding of
+    .stat-chart; the SVG overflows into it)."""
     grid = []
     for v in range(0, top + 1, step):
         y = _y(v, top)
-        grid.append(f'<line class="st-grid" x1="0" y1="{y:.1f}" x2="{width}" y2="{y:.1f}"/>'
-                    f'<text class="st-tick" x="{width + 6}" y="{y + 4:.1f}">{v:,}</text>')
-    total, height = width + RIGHT, TOP + PLOT_H + BOTTOM
-    return Markup(f'<svg width="{total}" height="{height}" viewBox="0 0 {total} {height}" role="img" '
-                  f'aria-label="{html.escape(label)}">{"".join(grid)}{body}</svg>')
+        grid.append(f'<line class="st-grid" x1="0" y1="{y:.1f}" x2="100%" y2="{y:.1f}"/>'
+                    f'<svg x="100%" overflow="visible"><text class="st-tick" x="6" y="{y + 4:.1f}">{v:,}</text></svg>')
+    height = TOP + PLOT_H + BOTTOM
+    return Markup(f'<div class="stat-chart" style="min-width:{width + RIGHT}px;padding-right:{RIGHT}px">'
+                  f'<svg width="100%" height="{height}" overflow="visible" role="img" aria-label="{html.escape(label)}">'
+                  f'{"".join(grid)}{body}</svg></div>')
 
 
 def bar_chart(label, bars, slot, width_of_bar, values=True, sundays=()):
     """bars: [(axis label or "", tooltip, value, value text)], oldest first. values=False: no number above the bars.
-    `sundays`: indexes of the bars drawn in the Sunday colour."""
+    `sundays`: indexes of the bars drawn in the Sunday colour. `slot` = the narrowest slot of a bar (pixels); a bar
+    keeps `width_of_bar` pixels and stands in the middle of its slot however wide the slot becomes."""
     top, step = _scale(max([b[2] for b in bars] + [1]))
-    base, body = TOP + PLOT_H, []
+    base, body, n = TOP + PLOT_H, [], len(bars)
+    half = width_of_bar / 2
     for i, (axis, tip, value, text) in enumerate(bars):
-        left = i * slot + (slot - width_of_bar) / 2
         y = _y(value, top)
-        r = min(4, width_of_bar / 2, base - y)
+        r = min(4, half, base - y)
         shape = ""
-        if value > 0:      # rounded at the data end, square at the baseline
-            shape = (f'<path class="st-bar{" st-sun" if i in sundays else ""}" d="M{left:.1f},{base}V{y + r:.1f}q0,{-r:.1f} {r:.1f},{-r:.1f}'
+        if value > 0:      # rounded at the data end, square at the baseline; drawn around the slot's centre
+            shape = (f'<path class="st-bar{" st-sun" if i in sundays else ""}" d="M{-half:.1f},{base}V{y + r:.1f}q0,{-r:.1f} {r:.1f},{-r:.1f}'
                      f'h{width_of_bar - 2 * r:.1f}q{r:.1f},0 {r:.1f},{r:.1f}V{base}z"/>')
-        number = f'<text class="st-value" x="{i * slot + slot / 2:.1f}" y="{y - 4:.1f}">{text}</text>' if values else ""
-        body.append(f'<g><title>{html.escape(tip)}</title><rect class="st-hit" x="{i * slot}" y="{TOP}" width="{slot}" '
-                    f'height="{PLOT_H}"/>{shape}{number}</g>')
+        number = f'<text class="st-value" x="0" y="{y - 4:.1f}">{text}</text>' if values else ""
+        body.append(f'<g><title>{html.escape(tip)}</title><rect class="st-hit" x="{_pct(i, n)}" y="{TOP}" '
+                    f'width="{_pct(1, n)}" height="{PLOT_H}"/>'
+                    f'<svg x="{_pct(i + 0.5, n)}" overflow="visible">{shape}{number}</svg></g>')
         if axis:
             centered = values
-            x = i * slot + slot / 2 if centered else i * slot
-            body.append(f'<text class="st-tick{" st-mid" if centered else ""}" x="{x:.1f}" y="{base + 15}">{axis}</text>')
-    return _frame(slot * len(bars), top, step, label, "".join(body))
+            x = _pct(i + 0.5, n) if centered else _pct(i, n)
+            body.append(f'<text class="st-tick{" st-mid" if centered else ""}" x="{x}" y="{base + 15}">{axis}</text>')
+    return _frame(slot * n, top, step, label, "".join(body))
 
 
 def line_chart(label, points, width=640):
-    """A step line over consecutive days. points: [(date, value)], oldest first."""
+    """A step line over consecutive days. points: [(date, value)], oldest first. The line is drawn in day units and
+    stretched to the width (the stroke keeps its width)."""
     top, step = _scale(max([v for _, v in points] + [1]))
-    dx = width / max(1, len(points))
-    path = "".join((f"M0,{_y(v, top):.1f}" if i == 0 else f"V{_y(v, top):.1f}") + f"H{(i + 1) * dx:.1f}"
+    n = max(1, len(points))
+    path = "".join((f"M0,{_y(v, top):.1f}" if i == 0 else f"V{_y(v, top):.1f}") + f"H{i + 1}"
                    for i, (_, v) in enumerate(points))
     (first_day, first), (last_day, last) = points[0], points[-1]
-    base = TOP + PLOT_H
-    body = (f'<path class="st-line" d="{path}"/>'
+    base, height = TOP + PLOT_H, TOP + PLOT_H + BOTTOM
+    body = (f'<svg width="100%" height="{height}" viewBox="0 0 {n} {height}" preserveAspectRatio="none" overflow="visible">'
+            f'<path class="st-line" vector-effect="non-scaling-stroke" d="{path}"/></svg>'
             f'<text class="st-value st-start" x="2" y="{_y(first, top) - 6:.1f}">{first:,}</text>'
-            f'<text class="st-value st-end" x="{width - 2}" y="{_y(last, top) - 6:.1f}">{last:,}</text>'
-            f'<text class="st-tick" x="0" y="{base + 15}">{first_day:%Y/%m/%d}</text>'
-            f'<text class="st-tick st-end" x="{width}" y="{base + 15}">{last_day:%Y/%m/%d}</text>')
-    hits = "".join(f'<rect class="st-hit" x="{i * dx:.1f}" y="{TOP}" width="{dx:.1f}" height="{PLOT_H}">'
+            f'<svg x="100%" overflow="visible"><text class="st-value st-end" x="-2" y="{_y(last, top) - 6:.1f}">{last:,}</text>'
+            f'<text class="st-tick st-end" x="0" y="{base + 15}">{last_day:%Y/%m/%d}</text></svg>'
+            f'<text class="st-tick" x="0" y="{base + 15}">{first_day:%Y/%m/%d}</text>')
+    hits = "".join(f'<rect class="st-hit" x="{_pct(i, n)}" y="{TOP}" width="{_pct(1, n)}" height="{PLOT_H}">'
                    f'<title>{d.isoformat()}: {v:,} 件</title></rect>' for i, (d, v) in enumerate(points))
     return _frame(width, top, step, label, body + hits)
 
@@ -149,5 +162,5 @@ def build_stats(configured: list, updates: list, today: date) -> dict:
     for d in _days(first, today):
         total += started[d]
         points.append((d, total))
-    result["growth_chart"] = line_chart("監視している URL 数の推移", points)
+    result["growth_chart"] = line_chart("監視している URL 数の推移", points, width=320)
     return result
