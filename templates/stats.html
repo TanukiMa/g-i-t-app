@@ -15,7 +15,8 @@
   <p class="stat-hero">監視している URL <strong>{{ '{:,}'.format(stats.monitored) }}</strong> 件{% if stats.paused %} <span class="muted">（ほかに停止中 {{ stats.paused }} 件）</span>{% endif %}</p>
   <p class="muted">{{ stats.since }} からの更新検知は {{ '{:,}'.format(stats.total) }} 件です。「表示の調整のみ」の更新を含み、各サイトの初回取得は含みません。日付は検知した日（JST）で、今日の分は途中の値です。棒にマウスを重ねると値が出ます。</p>
 
-  <section class="stat">
+  <div class="stat-grid">
+  <section class="stat stat--wide">
     <h2>日別の更新検知件数<small>直近 {{ stats.daily_span }} 日。赤は日曜日。目盛りの日付は月曜日</small></h2>
     <div class="stat-scroll">{{ stats.daily_chart }}</div>
     <details><summary>数値を一覧で見る</summary>{{ values(stats.daily) }}</details>
@@ -35,9 +36,10 @@
     <div class="stat-scroll">{{ stats.weekday_chart }}</div>
     {{ values(stats.weekday) }}
   </section>
-  <section class="stat">
+  <section class="stat stat--wide">
     <h2>監視している URL 数の推移<small>現在監視している URL を、記録を始めた日で数えた累計</small></h2>
     <div class="stat-scroll">{{ stats.growth_chart }}</div>
   </section>
+  </div>
   {{ footer() }}
 {% endblock %}
