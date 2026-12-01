@@ -44,7 +44,9 @@ npx firebase-tools init hosting --project $PROJECT   # 質問は、public=data/p
 
 ```bash
 gcloud iam service-accounts create $SA
-for role in roles/secretmanager.secretAccessor roles/firebasehosting.admin roles/serviceusage.serviceUsageConsumer; do
+# run.viewer: the stalk job checks whether an older execution of itself is still running (scripts/run_guard.py: a
+# duplicate start of Cloud Scheduler then ends at once with exit 0), and the report job reads the executions
+for role in roles/secretmanager.secretAccessor roles/firebasehosting.admin roles/serviceusage.serviceUsageConsumer roles/run.viewer; do
   gcloud projects add-iam-policy-binding $PROJECT --member=serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com --role=$role
 done
 ```

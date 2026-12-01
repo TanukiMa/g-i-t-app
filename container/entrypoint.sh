@@ -52,6 +52,7 @@ stalk: the full pipeline (fetch, commit, push, database, AI summaries, dashboard
 Needs: GH_PAT SUPABASE_URL SUPABASE_KEY SITE_BASE_URL WEBSITE_STALKER_FROM, GEMINI_API_KEY (summaries),
        and what DEPLOY_TARGETS needs (github-pages | github-pages-redirect | firebase | cloudflare-pages).
 Options (environment): STALK_BUDGET_MIN SUMMARY_WORKERS GEMINI_MODELS DATA_REPO APP_REF PWA_ENABLED ...
+       RUN_GUARD=0 (do not stop when an older execution of the same job is still running; scripts/run_guard.py)
 HELP
     ;;
     remake-dashboard) cat <<'HELP'
@@ -97,6 +98,13 @@ elif [ "$cmd" = "resummarize" ]; then
   case "${2:-}" in -h|--help) exec python "$APP_DIR/scripts/resummarize.py" --help ;; esac
 elif [ "${2:-}" = "--help" ] || [ "${2:-}" = "-h" ] || [ "${2:-}" = "help" ]; then
   mode_help "$cmd"; exit 0
+fi
+if [ "$cmd" = "stalk" ]; then
+  # Cloud Scheduler delivers at least once (2026-12-01 16:30 JST: two starts 30 s apart; the second could not push and
+  # ended with exit 1). If an older execution of this job is still running, this one is the duplicate: stop at once,
+  # successfully. Any error of the check itself lets the run go on (scripts/run_guard.py; RUN_GUARD=0 = off).
+  python "$APP_DIR/scripts/run_guard.py"
+  if [ $? -eq 10 ]; then exit 0; fi
 fi
 if [ "$cmd" = "archive" ]; then
   exec python "$APP_DIR/scripts/archive_worker.py"
