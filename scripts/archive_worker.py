@@ -19,6 +19,8 @@ not touched: a later commit must not get an older capture.
 import os
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_for
 from datetime import datetime, timedelta, timezone
@@ -29,7 +31,7 @@ try:
 except ImportError:
     savepagenow = None
 
-from db import get_supabase
+from db import get_supabase, is_valid_url
 
 BATCH_SIZE = int(os.environ.get("ARCHIVE_BATCH_SIZE", "20"))        # rows fetched per round
 INTERVAL_SEC = int(os.environ.get("ARCHIVE_INTERVAL_SEC", "10"))    # at least this long between the START of two captures (all workers together)
@@ -122,6 +124,30 @@ def rate_limit_row(supabase, row, covered, error):
     share_result(supabase, row, covered, lambda sib: {"next_try_at": later, "last_error": describe(error)})
 
 
+def check_url_status(url: str, timeout: int = 10):
+    """Return HTTP status code via HEAD (falling back to GET on 405), or None on network/other errors."""
+    headers = {"User-Agent": "g-i-t-archive-worker/1.0"}
+    for method in ("HEAD", "GET"):
+        req = urllib.request.Request(url, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status
+        except urllib.error.HTTPError as e:
+            if e.code == 405 and method == "HEAD":
+                continue
+            return e.code
+        except Exception:
+            return None
+    return None
+
+
+def fail_permanently(supabase, row, covered, attempts: int, reason: str) -> str:
+    """Mark a row (and its due siblings) as failed immediately without retrying."""
+    update_row(supabase, row["id"], status="failed", attempts=attempts, last_error=reason)
+    share_result(supabase, row, covered, lambda sib: {"status": "failed", "attempts": sib["attempts"] + 1, "last_error": reason})
+    return "failed"
+
+
 def handle_row(supabase, row, capture, authenticate: bool = True, allow_fallback: bool = False, covered=None) -> str:
     """Try one URL. Returns done | retry | failed | rate_limited | unauthorized | auth_limited.
 
@@ -130,6 +156,15 @@ def handle_row(supabase, row, capture, authenticate: bool = True, allow_fallback
     covered: a set; the ids of the other due rows of the same URL that got this outcome are added to it.
     """
     url, attempts = row["url"], row["attempts"] + 1
+    if not is_valid_url(url):
+        print(f"Skipping invalid URL {url!r}; marking as failed.")
+        return fail_permanently(supabase, row, covered, attempts, "Invalid URL")
+
+    status_code = check_url_status(url)
+    if status_code in (404, 410):
+        print(f"Skipping {url} (HTTP {status_code}); marking as failed.")
+        return fail_permanently(supabase, row, covered, attempts, f"HTTP {status_code}")
+
     try:
         archive_url, _ = capture(url, authenticate=authenticate)
         print(f"Archived {url} -> {archive_url}" + ("" if authenticate else " (unauthenticated)"))
@@ -353,11 +388,41 @@ def drain(supabase, capture, sleep=time.sleep, monotonic=time.monotonic,
                    auth_retry_sec, n_keys, use_key, workers).run()
 
 
+def setup_problems(keys: list, env=None, have_savepagenow: bool = None, have_supabase: bool = None) -> list:
+    """What keeps the worker from starting, one line each (empty list = ready). Names every missing piece, so the
+    log says which one it is instead of a single line for all of them."""
+    env = os.environ if env is None else env
+    if have_savepagenow is None:
+        have_savepagenow = savepagenow is not None
+    if have_supabase is None:
+        import db
+        have_supabase = db.create_client is not None
+    problems = []
+    if not have_savepagenow:
+        problems.append("Python module 'savepagenow' is not installed (pip install -r requirements.txt).")
+    if not have_supabase:
+        problems.append("Python module 'supabase' is not installed (pip install -r requirements.txt).")
+    missing = [v for v in ("SUPABASE_URL", "SUPABASE_KEY") if not env.get(v)]
+    if missing:
+        problems.append(f"Not set or empty: {', '.join(missing)}.")
+    if not keys:
+        problems.append("No Internet Archive key: IA_ACCESS_KEY and IA_SECRET_KEY must both be set and not empty.")
+    return problems
+
+
 def main():
     keys = load_keys()
-    supabase = get_supabase() if savepagenow and keys else None
+    problems = setup_problems(keys)
+    if problems:
+        print("Cannot start the archive worker:")
+        for p in problems:
+            print(f"  - {p}")
+        print("  (with wslc/docker --env-file, check that the file is the one you mean: a relative path is read "
+              "from the current directory)")
+        sys.exit(1)
+    supabase = get_supabase()
     if not supabase:
-        print("Missing modules or credentials (SUPABASE_*, IA_*).")
+        print("Cannot start the archive worker: no Supabase client.")
         sys.exit(1)
 
     def use_key(index: int):

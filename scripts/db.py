@@ -76,11 +76,31 @@ def set_summary(row_id, summary: str, model=None) -> bool:
     return False
 
 
+from urllib.parse import urlparse
+
+
+def is_valid_url(url) -> bool:
+    """Return True if url is a non-empty http(s) URL with a valid netloc and no whitespace."""
+    if not isinstance(url, str) or not url or any(ch.isspace() for ch in url):
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
+
+
 def enqueue_archives(site_slug: str, commit_hash: str, page_url: str, attachment_urls: list):
     """Queue URLs for archive_worker.py; the Wayback calls happen there, not here."""
-    rows = [{"site_slug": site_slug, "commit_hash": commit_hash, "url": page_url, "kind": "page"}]
-    rows += [{"site_slug": site_slug, "commit_hash": commit_hash, "url": u, "kind": "attachment"}
-             for u in attachment_urls]
+    candidates = [(page_url, "page")] + [(u, "attachment") for u in attachment_urls]
+    rows = []
+    for url, kind in candidates:
+        if is_valid_url(url):
+            rows.append({"site_slug": site_slug, "commit_hash": commit_hash, "url": url, "kind": kind})
+        else:
+            print(f"Skipping invalid archive URL ({kind}): {url!r}")
+    if not rows:
+        return
     try:
         supabase = get_supabase()
         if supabase:
